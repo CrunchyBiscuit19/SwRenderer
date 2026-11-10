@@ -93,7 +93,7 @@ void SwSwapchain::onResizeInitialize() {
             .set_desired_format(
                 VkSurfaceFormatKHR{.format = static_cast<VkFormat>(SRGB_FORMAT), .colorSpace = static_cast<VkColorSpaceKHR>(vk::ColorSpaceKHR::eSrgbNonlinear)}
             )
-            .set_desired_present_mode(static_cast<VkPresentModeKHR>(vk::PresentModeKHR::eMailbox))
+            .set_desired_present_mode(static_cast<VkPresentModeKHR>(vk::PresentModeKHR::eFifo))
             .set_desired_extent(mWindowExtent.width, mWindowExtent.height)
             .add_image_usage_flags(static_cast<VkImageUsageFlags>(vk::ImageUsageFlagBits::eTransferDst))
             .set_desired_min_image_count(NUM_SWAPCHAIN_IMAGES)
@@ -102,6 +102,7 @@ void SwSwapchain::onResizeInitialize() {
             .build()
             .value();
     mSwapchain = vk::raii::SwapchainKHR(*SwRenderer::sRendererContext.mDevice, vkbSwapchain.swapchain);
+    mPresentId = 0;
 
     mSwapchainImages.clear();
     mSwapchainImages.reserve(NUM_SWAPCHAIN_IMAGES);
@@ -188,8 +189,13 @@ void SwSwapchain::submit(
 
 void SwSwapchain::present() {
     vk::Semaphore renderSemaphore = getCurrentSwapchainImage().getRenderedSemaphore().getHandle();
+    const std::uint64_t presentId = mPresentId + 1;
+    vk::PresentIdKHR presentIdInfo = {};
+    presentIdInfo.swapchainCount = 1;
+    presentIdInfo.pPresentIds = &presentId;
+
     vk::PresentInfoKHR presentInfo = {};
-    presentInfo.pNext = nullptr;
+    presentInfo.pNext = &presentIdInfo;
     presentInfo.pSwapchains = &(*mSwapchain);
     presentInfo.swapchainCount = 1;
     presentInfo.pWaitSemaphores = &renderSemaphore;
@@ -198,7 +204,17 @@ void SwSwapchain::present() {
 
     try {
         auto _ = SwRenderer::sRendererContext.mGraphicsQueue->presentKHR(presentInfo);
+        mPresentId = presentId;
     } catch (vk::OutOfDateKHRError e) {
+        mResizeRequested = true;
+    }
+}
+
+void SwSwapchain::waitForLastPresent(std::uint64_t timeout) {
+    if (mPresentId == 0) return;
+    try {
+        auto _ = mSwapchain.waitForPresent(mPresentId, timeout);
+    } catch (vk::OutOfDateKHRError& e) {
         mResizeRequested = true;
     }
 }

@@ -60,6 +60,7 @@ private:
     vk::raii::SwapchainKHR mSwapchain;
     std::vector<SwSwapchainImage> mSwapchainImages;
     std::uint32_t mSwapchainIndex{0};
+    std::uint64_t mPresentId{0};
     bool mResizeRequested{false};
 
     std::vector<SwFrame> mFrames;
@@ -121,6 +122,8 @@ public:
     );
 
     void present();
+
+    void waitForLastPresent(std::uint64_t timeout);
 
     ~SwSwapchain();
 };

@@ -41,7 +41,7 @@ SwRenderer::SwRenderer()
           },
           MAX_DESCRIPTOR_SETS
       ) {
-    vk::Extent2D windowExtent(1700, 900);
+    vk::Extent2D windowExtent(2560, 1440);
     SDL_Init(SDL_INIT_VIDEO);
     SDL_Window* window = SDL_CreateWindow(
         "SwRenderer",
@@ -133,6 +133,10 @@ SwRenderer::SwRenderer()
     vk::PhysicalDeviceComputeShaderDerivativesFeaturesKHR computeShaderDerivativesFeatures{};
     computeShaderDerivativesFeatures.computeDerivativeGroupLinear = vk::True;
     computeShaderDerivativesFeatures.computeDerivativeGroupQuads = vk::True;
+    vk::PhysicalDevicePresentIdFeaturesKHR presentIdFeatures{};
+    presentIdFeatures.presentId = vk::True;
+    vk::PhysicalDevicePresentWaitFeaturesKHR presentWaitFeatures{};
+    presentWaitFeatures.presentWait = vk::True;
 
     vkb::PhysicalDeviceSelector selector{vkbInst};
     vkb::PhysicalDevice physicalDevice = selector.set_minimum_version(VK_MAJOR_VERSION, VK_MINOR_VERSION)
@@ -141,8 +145,12 @@ SwRenderer::SwRenderer()
                                              .add_required_extension(vk::KHRComputeShaderDerivativesExtensionName)
                                              .add_required_extension(vk::KHRDepthStencilResolveExtensionName)
                                              .add_required_extension(vk::EXTSamplerFilterMinmaxExtensionName)
+                                             .add_required_extension(vk::KHRPresentIdExtensionName)
+                                             .add_required_extension(vk::KHRPresentWaitExtensionName)
                                              .add_required_extension_features(unusedAttachmentsFeatures)
                                              .add_required_extension_features(computeShaderDerivativesFeatures)
+                                             .add_required_extension_features(presentIdFeatures)
+                                             .add_required_extension_features(presentWaitFeatures)
                                              .set_required_features_13(features13)
                                              .set_required_features_12(features12)
                                              .set_required_features_11(features11)
@@ -226,9 +234,14 @@ SwRenderer::SwRenderer()
 
 void SwRenderer::run() {
     SDL_Event e;
+    mLastFrameStart = std::chrono::steady_clock::now();
 
     while (true) {
-        auto start = std::chrono::system_clock::now();
+        mSwapchain.waitForLastPresent(PRESENT_WAIT_TIMEOUT_NS);
+
+        const auto start = std::chrono::steady_clock::now();
+        mStats.mFrameTime = std::min(std::chrono::duration<float, std::milli>(start - mLastFrameStart).count(), MAX_FRAME_TIME_MS);
+        mLastFrameStart = start;
 
         if (mSwapchain.getProgramEndFrameNumber().has_value() && (mSwapchain.getFrameNumber() < mSwapchain.getProgramEndFrameNumber().value())) {
             mDevice.waitIdle();
@@ -270,10 +283,6 @@ void SwRenderer::run() {
         mScene.resetFlags();
 
         mSwapchain.incrementFrameNumber();
-
-        auto end = std::chrono::system_clock::now();
-        auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-        mStats.mFrameTime = static_cast<float>(elapsed.count()) / ONE_SECOND_IN_MS;
     }
 
     mLogger.writeRecordedMessages();

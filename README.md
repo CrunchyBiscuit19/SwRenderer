@@ -273,6 +273,7 @@ A Vulkan 1.4 renderer written in C++23, targeting GPU-driven rendering with a re
 ### Swapchain `SwSwapchain`
 
 * **`SwSwapchain`** — owns the SDL window + surface, the `VkSwapchainKHR` and its `SwSwapchainImage`s, the HDR draw image and depth image rendered into, and the frames-in-flight. Triple-buffered (3 swapchain images) with 2 frames of overlap. Handles image acquire / queue submit / present and window resize.
+* **Frame pacing**: the swapchain uses FIFO and tags every present with an increasing ID through `VK_KHR_present_id`. The ID only advances when a present is queued successfully and resets to 0 whenever the swapchain is recreated. `waitForLastPresent()` blocks on `VK_KHR_present_wait` until the last queued present is on screen, which anchors the start of each loop iteration to the display refresh so input is sampled at evenly spaced times.
 * **`SwFrame`** — per-frame-in-flight state: its own graphics command pool + command buffer, a dedicated transfer command pool + command buffer, render fence, image-available semaphore, a transfer-done semaphore (signaled by the transfer submit, waited on by the graphics submit), and a per-frame data buffer.
 * **`SwFrame::Data`** — the per-frame data payload: a table of `vk::DeviceAddress`es pointing at other GPU buffers (currently just the camera buffer). Each frame `update()` writes the current addresses into the data buffer, decoupling the pointed-to buffers from the frame's lifetime.
 * **Relations** — owns the draw/depth images the systems render into; `getCurrentFrame()` indexes by frame number; the data buffer's device address is fed into systems' push constants as `mFrameBuffer`, and shaders chase the addresses inside it (e.g. `mFrameBuffer->mCameraBuffer`). The camera buffer it points to (holding the `SwCamera::Perspective`, camera world position, and the six frustum planes) is owned and written by `SwCamera`, which keeps one per frame-in-flight and hands back the current frame's buffer.
@@ -391,7 +392,7 @@ transform          = mInstancesBuffer[sceneInstanceIndex].mTransformMatrix
 
 ## Rendering Loop
 
-`SwRenderer::run()` is the main loop: poll SDL events, service any resize (idle the device, then `SwSwapchain::resize()` + `SwScene::resize()`), then run one CPU update followed by one GPU draw, and increment the frame number. Frames overlap 2-deep (see [Swapchain](#swapchain-swswapchain)).
+`SwRenderer::run()` is the main loop: wait until the previous frame's present has reached the display (`SwSwapchain::waitForLastPresent`), record the frame time as the clamped interval between consecutive frame starts, poll SDL events, service any resize (idle the device, then `SwSwapchain::resize()` + `SwScene::resize()`), then run one CPU update followed by one GPU draw, and increment the frame number. Frames overlap 2-deep (see [Swapchain](#swapchain-swswapchain)).
 
 ### CPU Update — `SwScene::perFrameUpdate()`
 

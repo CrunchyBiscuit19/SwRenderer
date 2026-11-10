@@ -36,7 +36,7 @@ class SwRenderer {
     static constexpr std::uint32_t VK_MAJOR_VERSION{1};
     static constexpr std::uint32_t VK_MINOR_VERSION{4};
     static constexpr std::uint32_t VK_PATCH_VERSION{0};
-    static constexpr bool FULLSCREEN_ON_STARTUP{true};
+    static constexpr bool FULLSCREEN_ON_STARTUP{false};
 
 private:
     SwLogger mLogger;
@@ -56,6 +56,7 @@ private:
     SwDescriptorAllocator mDescriptorAllocator;
     bool mIsInitialized{false};
     bool mStopRendering{false};
+    std::chrono::steady_clock::time_point mLastFrameStart;
 
     SwImmSubmit mImmSubmit;
     SwStagingRing mStagingRing;
@@ -75,6 +76,8 @@ public:
 #endif
     static constexpr std::uint32_t ONE_SECOND_IN_MS{1000};
     static constexpr std::uint32_t EXPECTED_FRAME_RATE{60};
+    static constexpr std::uint64_t PRESENT_WAIT_TIMEOUT_NS{100'000'000};
+    static constexpr float MAX_FRAME_TIME_MS{50.f};
     static constexpr std::uint32_t MAX_1D_WORKGROUP_THREADS{1024};
     static constexpr std::uint32_t MAX_2D_WORKGROUP_THREADS{32};
     static constexpr std::uint32_t MAX_3D_WORKGROUP_THREADS{8};
