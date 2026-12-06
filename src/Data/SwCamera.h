@@ -37,6 +37,10 @@ public:
         glm::vec3 mWorldPos{0.f};
         SwFrustum mFrustum;
         glm::vec2 mPlanes;
+        glm::vec3 mForward{0.f};
+        glm::vec3 mRight{0.f};
+        glm::vec3 mUp{0.f};
+        glm::vec2 mTanHalfFov{0.f};
     };
 
 private:

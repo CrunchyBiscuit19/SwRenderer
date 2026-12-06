@@ -82,6 +82,7 @@ SwGeometry::FSOutputTransparent main(SwGeometry::FSInput in) : SV_Target {
     shadows.mSpotMaps = spotShadowMaps;
     shadows.mSampler = shadowsSampler;
     shadows.mViews = drawPc.mShadowsViewsBuffer;
+    shadows.mCamera = drawPc.mFrameBuffer->mCameraBuffer;
 
     uint clusterIndex = SwLighting::getClusterIndex(
         in.mPosition.xy, in.mPosition.z, drawPc.mTargetSize, drawPc.mFrameBuffer->mCameraBuffer->mPlanes

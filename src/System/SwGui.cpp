@@ -242,6 +242,7 @@ void SwGui::System::initializeResources() {
         }
 
         if (ImGui::CollapsingHeader("Shadow Depth Bias", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::DragFloat("Directional Constant Factor", &mScene.getLightingSystem().getShadowsDirectionalDepthBiasConstantFactor(), 64.f);
             ImGui::DragFloat("Point Constant Factor", &mScene.getLightingSystem().getShadowsPointDepthBiasConstantFactor(), 64.f);
             ImGui::DragFloat("Spot Constant Factor", &mScene.getLightingSystem().getShadowsSpotDepthBiasConstantFactor(), 64.f);
             ImGui::DragFloat("Slope Factor", &mScene.getLightingSystem().getShadowsDepthBiasSlopeFactor(), 0.05f);

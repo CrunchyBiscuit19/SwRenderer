@@ -90,6 +90,7 @@ static constexpr vk::DeviceSize CLUSTERS_LIGHT_COUNTS_SIZE{NUM_CLUSTERS * sizeof
 static constexpr vk::DeviceSize CLUSTERS_LIGHT_OFFSETS_SIZE{NUM_CLUSTERS * sizeof(std::uint32_t)};
 static constexpr vk::DeviceSize CLUSTERS_LIGHT_WRITE_CURSORS_SIZE{NUM_CLUSTERS * sizeof(std::uint32_t)};
 
+static constexpr float SHADOWS_DIRECTIONAL_DEPTH_BIAS_CONSTANT_FACTOR{-128.f};
 static constexpr float SHADOWS_POINT_DEPTH_BIAS_CONSTANT_FACTOR{-128.f};
 static constexpr float SHADOWS_SPOT_DEPTH_BIAS_CONSTANT_FACTOR{-128.f};
 static constexpr float SHADOWS_DEPTH_BIAS_SLOPE_FACTOR{-1.5f};
@@ -140,6 +141,7 @@ struct LightsCullPC : SwPC<LightsCullPC> {
 };
 
 struct LightsFrustumPC : SwPC<LightsFrustumPC> {
+    vk::DeviceAddress mFrameBuffer{0};
     vk::DeviceAddress mLightsBuffer{0};
     vk::DeviceAddress mNodeTransformsBuffer{0};
     vk::DeviceAddress mInstancesBuffer{0};
@@ -320,6 +322,7 @@ private:
     std::uint32_t mNumMaskRcsPerShadowView{0};
     std::uint32_t mNumTotalRcsPerShadowView{0};
 
+    float mShadowsDirectionalDepthBiasConstantFactor{SHADOWS_DIRECTIONAL_DEPTH_BIAS_CONSTANT_FACTOR};
     float mShadowsPointDepthBiasConstantFactor{SHADOWS_POINT_DEPTH_BIAS_CONSTANT_FACTOR};
     float mShadowsSpotDepthBiasConstantFactor{SHADOWS_SPOT_DEPTH_BIAS_CONSTANT_FACTOR};
     float mShadowsDepthBiasSlopeFactor{SHADOWS_DEPTH_BIAS_SLOPE_FACTOR};
@@ -341,6 +344,7 @@ public:
 
     inline Resources& getResources() { return mResources; }
 
+    inline float& getShadowsDirectionalDepthBiasConstantFactor() { return mShadowsDirectionalDepthBiasConstantFactor; }
     inline float& getShadowsPointDepthBiasConstantFactor() { return mShadowsPointDepthBiasConstantFactor; }
     inline float& getShadowsSpotDepthBiasConstantFactor() { return mShadowsSpotDepthBiasConstantFactor; }
     inline float& getShadowsDepthBiasSlopeFactor() { return mShadowsDepthBiasSlopeFactor; }

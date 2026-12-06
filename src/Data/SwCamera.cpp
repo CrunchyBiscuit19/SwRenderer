@@ -125,6 +125,10 @@ void SwCamera::update(float deltaTime, float expectedDeltaTime) {
         .mWorldPos = mPosition,
         .mFrustum = mFrustum,
         .mPlanes = {NEAR_PLANE, FAR_PLANE},
+        .mForward = forward,
+        .mRight = right,
+        .mUp = up,
+        .mTanHalfFov = {halfHSide, halfVSide},
     };
     getCameraBuffer().copyFromUnchecked(&cameraData, sizeof(Data));
 }

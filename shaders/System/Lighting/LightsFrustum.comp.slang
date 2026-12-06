@@ -34,6 +34,23 @@ void main(SwLighting::CSInput in) {
         lightsFrustumPc.mInstancesBuffer[light.mInstanceIndex].mTransformMatrix,
         lightsFrustumPc.mNodeTransformsBuffer[light.mNodeTransformIndex]
     );
+    if (light.mType == SwLight::Type::Directional) {
+        SwCamera::Data camera = *lightsFrustumPc.mFrameBuffer->mCameraBuffer;
+        float3 lightDir = normalize(mul(model, float4(light.mBaseDirection, 0.f)).xyz);
+
+        float cascadeNear;
+        float cascadeFar;
+        SwLighting::Shadow::getCascadeRange(view.mFace, camera.mPlanes.x, cascadeNear, cascadeFar);
+
+        float4 corners[SwFrustum::NUM_FRUSTUM_CORNERS];
+        SwLighting::Shadow::getFrustumCornersWorldSpace(camera, cascadeNear, cascadeFar, corners);
+
+        float4x4 lightViewProj = SwLighting::Shadow::getLightSpaceMatrix(corners, lightDir);
+        lightsFrustumPc.mShadowsViewsBuffer[viewIndex].mViewProj = lightViewProj;
+        lightsFrustumPc.mLightsFrustumsBuffer[viewIndex] = SwFrustum::fromViewProjReverseZ(lightViewProj);
+        return;
+    }
+
     float3 apex = mul(model, float4(light.mBasePosition, 1.f)).xyz;
     float far = (light.mRange > 0.f) ? light.mRange : SwLighting::Shadow::SHADOWS_SPOT_DEFAULT_RANGE;
 

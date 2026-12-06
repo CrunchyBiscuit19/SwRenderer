@@ -419,7 +419,5 @@ void SwIBL::System::reinitializeOnUpdate(std::optional<std::filesystem::path> ne
     mResources.mSkyboxDescriptorSet.writeImage(1, mResources.mSkyboxImage.getMainImageViewHandle(), nullptr, vk::ImageLayout::eShaderReadOnlyOptimal);
     mResources.mSkyboxDescriptorSet.pushWrites();
 
-    // Bake with the equirect sampler (full LOD range) so the prefilter can read the environment's mip
-    // chain for PDF-based mip selection; mDrawSampler clamps maxLod to 0 and would defeat that.
     bakeFromEnvironment(mResources.mSkyboxImage, mResources.mEnvSampler.getHandle());
 }

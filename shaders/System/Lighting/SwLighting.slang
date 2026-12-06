@@ -50,13 +50,14 @@ namespace SwLighting {
         public SwLight::Data* mLightsBuffer;
         public SwNode::Transform* mNodeTransformsBuffer;
         public SwInstance::Data* mInstancesBuffer;
-        public uint* mLightsVisibleIndicesBuffer;
+        public uint* mLightsVisibleIndicesBuffer; 
         public SwLighting::Shadow::View* mShadowsViewsBuffer;
         public uint* mShadowMapSlotsCount;
         public uint mLightsLimit;
     };
 
     public struct LightsFrustumPC {
+        public SwFrame::Data* mFrameBuffer;
         public SwLight::Data* mLightsBuffer;
         public SwNode::Transform* mNodeTransformsBuffer;
         public SwInstance::Data* mInstancesBuffer;
@@ -275,9 +276,18 @@ namespace SwLighting::Calculation {
             float3 contribution = accumulatePunctualLight(light, surface, instances, nodeTransforms);
             uint shadowIndex = light.mShadowMapSlot.y;
             switch (light.mType) {
-                case SwLight::Type::Directional:
-                    // TODO
+                case SwLight::Type::Directional: {
+                    float viewDepth = dot(surface.mWorldPos - shadows.mCamera->mWorldPos, shadows.mCamera->mForward);
+                    uint cascade = SwLighting::Shadow::selectCascade(viewDepth);
+                    if (shadowIndex < SwLighting::Shadow::MAX_DIRECTIONAL_SHADOW_MAPS && cascade < SwLighting::Shadow::NUM_DIRECTIONAL_CASCADES) {
+                        uint layer = shadowIndex * SwLighting::Shadow::VIEWS_PER_DIRECTIONAL + cascade;
+                        uint directionalView = SwLighting::Shadow::DIRECTIONAL_VIEW_BASE + layer;
+                        contribution *= SwLighting::Shadow::shadowsFactor2D(
+                            layer, shadows.mViews[directionalView].mViewProj, surface.mWorldPos, shadows.mDirectionalMaps, shadows.mSampler
+                        );
+                    }
                     break;
+                }
                 case SwLight::Type::Point:
                     if (shadowIndex < SwLighting::Shadow::MAX_POINT_SHADOW_MAPS) {
                         float4x4 lightModel = mul(instances[light.mInstanceIndex].mTransformMatrix, nodeTransforms[light.mNodeTransformIndex]);
@@ -329,6 +339,8 @@ namespace SwLighting::Shadow {
 
     public static const float SHADOWS_NEAR = 0.001f;
     public static const float SHADOWS_SPOT_DEFAULT_RANGE = 60.f;
+    // Directional shadows stop at this view distance because the camera far plane is far too large to split into cascades.
+    public static const float SHADOWS_DIRECTIONAL_DISTANCE = 150.f;
 
     public struct View {
         public uint mLightIndex;
@@ -361,12 +373,58 @@ namespace SwLighting::Shadow {
         return mul(makePerspReverseZ(tanHalfFov, near, far), makeLookView(eye, forward, up));
     }
 
+    // Reverse-Z counterpart of glm::ortho where near and far are positive distances along the view direction of makeLookView.
+    public float4x4 makeOrthoReverseZ(float left, float right, float bottom, float top, float near, float far) {
+        return float4x4(
+            2.f / (right - left), 0.f, 0.f, -(right + left) / (right - left),
+            0.f, 2.f / (top - bottom), 0.f, -(top + bottom) / (top - bottom),
+            0.f, 0.f, 1.f / (far - near), far / (far - near),
+            0.f, 0.f, 0.f, 1.f
+        );
+    }
+
+    // Cascade i covers view depths from the far split of cascade i - 1 (or the camera near plane) to its own far split.
+    public void getCascadeRange(uint cascade, float cameraNear, out float near, out float far) {
+        near = (cascade == 0) ? cameraNear : getCascadeSplit(cascade - 1);
+        far = getCascadeSplit(cascade);
+    }
+
+    // The four functions below are the cascaded shadow maps assignment and their stubs disable directional shadows.
+
+    // TODO: Return the far view distance of the given cascade, with the last cascade ending at SHADOWS_DIRECTIONAL_DISTANCE.
+    public float getCascadeSplit(uint cascade) {
+        return 0.f;
+    }
+
+    // TODO: Write the 8 world-space corners of the camera sub-frustum that spans view depths near to far.
+    public void getFrustumCornersWorldSpace(SwCamera::Data camera, float near, float far, out float4 corners[SwFrustum::NUM_FRUSTUM_CORNERS]) {
+        for (uint i = 0; i < SwFrustum::NUM_FRUSTUM_CORNERS; i++) {
+            corners[i] = float4(0.f, 0.f, 0.f, 1.f);
+        }
+    }
+
+    // TODO: Fit an orthographic light view-projection around the corners, where lightDir is the direction the light travels.
+    public float4x4 getLightSpaceMatrix(float4 corners[SwFrustum::NUM_FRUSTUM_CORNERS], float3 lightDir) {
+        return float4x4(
+            1.f, 0.f, 0.f, 0.f,
+            0.f, 1.f, 0.f, 0.f,
+            0.f, 0.f, 1.f, 0.f,
+            0.f, 0.f, 0.f, 1.f
+        );
+    }
+
+    // TODO: Return the first cascade whose far split lies beyond viewDepth, or NUM_DIRECTIONAL_CASCADES when it lies beyond all of them.
+    public uint selectCascade(float viewDepth) {
+        return NUM_DIRECTIONAL_CASCADES;
+    }
+
     public struct Params {
         public Texture2DArray mDirectionalMaps;
         public TextureCubeArray mPointMaps;
         public Texture2DArray mSpotMaps;
         public SamplerComparisonState mSampler;
         public View* mViews;
+        public SwCamera::Data* mCamera;
     };
 
     public static const uint POISSON_COUNT = 16;

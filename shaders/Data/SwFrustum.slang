@@ -14,6 +14,7 @@ public struct SwFrustum {
     public SwPlane mBottom;
 
     public static const uint NUM_FRUSTUM_PLANES = 6;
+    public static const uint NUM_FRUSTUM_CORNERS = 8;
 
     // Orthonormal basis perpendicular to forward, matching the camera convention (right = forward x worldUp).
     public static void basisFromForward(float3 forward, out float3 right, out float3 up) {
@@ -67,6 +68,26 @@ public struct SwFrustum {
         f.mTop.mDistance = dot(f.mTop.mNormal, position);
         f.mBottom.mNormal = normalize(cross(right, forward - up * halfVSide));
         f.mBottom.mDistance = dot(f.mBottom.mNormal, position);
+        return f;
+    }
+
+    static SwPlane planeFromClipRow(float4 row) {
+        float len = length(row.xyz);
+        SwPlane p;
+        p.mNormal = row.xyz / len;
+        p.mDistance = -row.w / len;
+        return p;
+    }
+
+    // Extracts the inward-facing planes of any view-projection matrix whose clip space is Vulkan reverse-Z (0 <= z <= w with the near plane at z = w).
+    public static SwFrustum fromViewProjReverseZ(float4x4 viewProj) {
+        SwFrustum f;
+        f.mLeft = planeFromClipRow(viewProj[3] + viewProj[0]);
+        f.mRight = planeFromClipRow(viewProj[3] - viewProj[0]);
+        f.mBottom = planeFromClipRow(viewProj[3] + viewProj[1]);
+        f.mTop = planeFromClipRow(viewProj[3] - viewProj[1]);
+        f.mNear = planeFromClipRow(viewProj[3] - viewProj[2]);
+        f.mFar = planeFromClipRow(viewProj[2]);
         return f;
     }
 };

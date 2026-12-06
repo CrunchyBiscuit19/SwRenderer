@@ -464,8 +464,9 @@ void SwLighting::System::initializePasses() {
             cmd.beginRendering(SwPass::generateRenderingInfo(vk::Extent2D{sideLength, sideLength}, {}, depth, numViews));
 
             SwPass::setViewportScissors(cmd, vk::Extent3D{sideLength, sideLength, 1});
-            float depthBiasConstantFactor =
-                (lightType == SwLight::Type::Point) ? mShadowsPointDepthBiasConstantFactor : mShadowsSpotDepthBiasConstantFactor;
+            float depthBiasConstantFactor = mShadowsSpotDepthBiasConstantFactor;
+            if (lightType == SwLight::Type::Directional) depthBiasConstantFactor = mShadowsDirectionalDepthBiasConstantFactor;
+            if (lightType == SwLight::Type::Point) depthBiasConstantFactor = mShadowsPointDepthBiasConstantFactor;
             cmd.setDepthBias(depthBiasConstantFactor, mShadowsDepthBiasClamp, mShadowsDepthBiasSlopeFactor);
 
             cmd.bindDescriptorSets(
@@ -520,6 +521,9 @@ void SwLighting::System::initializePasses() {
             cmd.endRendering();
         };
 
+        drawShadowImage(
+            SwLight::Type::Directional, mResources.mDirectionalShadowMaps, DIRECTIONAL_VIEW_BASE, NUM_DIRECTIONAL_VIEWS, SHADOWS_2D_MAP_WIDTH_HEIGHT
+        );
         drawShadowImage(SwLight::Type::Point, mResources.mPointShadowMaps, POINT_VIEW_BASE, NUM_POINT_VIEWS, SHADOWS_CUBEMAP_WIDTH_HEIGHT);
         drawShadowImage(SwLight::Type::Spot, mResources.mSpotShadowMaps, SPOT_VIEW_BASE, NUM_SPOT_VIEWS, SHADOWS_2D_MAP_WIDTH_HEIGHT);
     });
@@ -621,6 +625,7 @@ void SwLighting::System::refreshDataUsage() {
 
     // Lights Frustum
     {
+        mResources.mLightsFrustumPc.mFrameBuffer = SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer();
         mResources.mLightsFrustumPc.mLightsBuffer = mScene.getLightsBuffer();
         mResources.mLightsFrustumPc.mNodeTransformsBuffer = mScene.getNodeTransformsBuffer();
         mResources.mLightsFrustumPc.mInstancesBuffer = mScene.getInstancesBuffer();
@@ -630,6 +635,9 @@ void SwLighting::System::refreshDataUsage() {
 
         SwDependency& d = mScene.mPasses[SwPass::Type::LightingLightsFrustum].getDeps();
         d.clear();
+        d.mReadBuffers.emplace_back(
+            &SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer(), SwDependency::BufferDepType::ComputeStorageRead
+        );
         d.mReadBuffers.emplace_back(&mScene.getNodeTransformsBuffer(), SwDependency::BufferDepType::ComputeStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getInstancesBuffer(), SwDependency::BufferDepType::ComputeStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getLightsBuffer(), SwDependency::BufferDepType::ComputeStorageRead);
@@ -765,6 +773,7 @@ void SwLighting::System::refreshDataUsage() {
 
         SwDependency& d = mScene.mPasses[SwPass::Type::LightingShadowsDraw].getDeps();
         d.clear();
+        d.mWriteImages.emplace_back(&mResources.mDirectionalShadowMaps, SwDependency::ImageDepType::DepthAttachmentReadWrite);
         d.mWriteImages.emplace_back(&mResources.mPointShadowMaps, SwDependency::ImageDepType::DepthAttachmentReadWrite);
         d.mWriteImages.emplace_back(&mResources.mSpotShadowMaps, SwDependency::ImageDepType::DepthAttachmentReadWrite);
         d.mReadBuffers.emplace_back(&mResources.mShadowsViewsBuffer, SwDependency::BufferDepType::VertexShaderStorageRead);
