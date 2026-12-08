@@ -9,6 +9,7 @@
 #include <Resource/SwPipeline.h>
 #include <Resource/SwPushConstant.h>
 #include <Scene/SwSystem.h>
+#include <System/SwLighting.h>
 #include <imgui.h>
 
 #include <filesystem>
@@ -22,6 +23,7 @@ static constexpr std::string_view SHADERS_PATH{SHADERS_DIR "/Pick"};
 static const std::filesystem::path DRAW_VERTEX_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "Draw.vert.spv"};
 static const std::filesystem::path DRAW_FRAGMENT_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "Draw.frag.spv"};
 static const std::filesystem::path READBACK_COMPUTE_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "Readback.comp.spv"};
+static const std::filesystem::path LIGHTS_DRAW_VERTEX_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "LightsDraw.vert.spv"};
 constexpr std::string_view DRAW_OPAQUE_ENTRY_POINT{"mainOpaque"};
 constexpr std::string_view DRAW_MASKED_ENTRY_POINT{"mainMasked"};
 
@@ -61,6 +63,10 @@ struct Resources {
     SwGraphicsPipelineBundle mDrawOpaqueTransparentPipelineBundle;
     SwGraphicsPipelineBundle mDrawMaskedPipelineBundle;
     SwPipelineLayout mDrawPipelineLayout;
+
+    SwLighting::LightsDrawPC mLightsDrawPushConstants;
+    SwGraphicsPipelineBundle mLightsDrawPipelineBundle;
+    SwPipelineLayout mLightsDrawPipelineLayout;
 };
 class System : public SwSystem, public SwSystem::Resizable {
 private:

@@ -139,7 +139,7 @@ A Vulkan 1.4 renderer written in C++23, targeting GPU-driven rendering with a re
 
 * **`SwLight`** — a punctual light (`Directional` / `Point` / `Spot`).
 * **`SwLight::Params`** — author-facing parameters (color, intensity, range, cone angles).
-* **`SwLight::Data`** — the GPU-packed form (via `toData(...)`), which also stores indices into the scene node-transform and instance buffers for positioning.
+* **`SwLight::Data`** — the GPU-packed form (via `toData(...)`), which also stores indices into the scene node-transform and instance buffers for positioning and the owning asset id for picking.
 * **`SwSunlight`** — a separate, simpler directional sun (intensity, azimuth/elevation, color).
 * **Relations** — a `SwLight` is referenced by a `SwLightNode`, which supplies the node transform / instance indices baked into `SwLight::Data`.
 
@@ -210,6 +210,7 @@ A Vulkan 1.4 renderer written in C++23, targeting GPU-driven rendering with a re
 * **`Resources`** — the scene's lights: a single global `SwSunlight` and the `AssetLight` references. All punctual lights belong to assets. Lights spawned from the GUI are loaded from `resources/lights/{directional,point,spot}.gltf` as standalone assets (`SwScene::spawnStandaloneLight`) that live in `mAssets` but are flagged `standalone` so they are hidden from the assets menu and transformable from the lighting panel. Directional lights are aimed there by azimuth and elevation, which give the direction toward the light.
 * **`System`** — flattens its `AssetLight` references into `SwLight::Data` via `collectLightData()`; the scene packs that into `mLightsBuffer` (`reloadLightsBuffer`).
 * **Shadow mapping (in progress)** — the system also owns the shadow-caster resources: one layered `SwDepthImage2D` each for the directional and spot maps and a layered `SwDepthImageCubemap` for the point maps (sized to the per-type view counts), their sampler and consume descriptor set (`sShadowsConsumeDescriptorLayout`, bound during the geometry passes), the per-view shadow render-command/item buffers (one view per directional cascade, cube face, or spot, sized to `MAX_NUM_SHADOW_VIEWS`), and the reset/cull/draw compute and graphics pipelines. It registers the `LightingReset`, `LightingLightsCull`, `LightingShadowsCull`, and `LightingShadowsDraw` passes; reset and light-culling are live, while the shadow cull and draw callbacks are still stubs. Directional lights use cascaded shadow maps. `LightingLightsFrustum` splits the camera frustum (up to `SHADOWS_DIRECTIONAL_DISTANCE`) into `NUM_DIRECTIONAL_CASCADES` sub-frusta, fits one orthographic view per cascade from the per-frame camera data, and extracts that view's cull frustum from its matrix. All cascades are drawn in one layered draw into the directional map, and `shadeLit` picks the cascade per fragment from its view depth. Each cascade's box is extended toward the light by `SHADOWS_DIRECTIONAL_CASTER_DISTANCE` so that casters outside the slice still cast into it. The `LightingBuildClusters` / `LightingMarkActiveClusters` pass types are reserved for planned clustered lighting and are not yet registered.
+* **Light markers** — `LightingLightsDraw` draws a small blue wireframe sphere at every point and spot light, generated procedurally in `LightsDraw.vert` with one instance per light. The spheres are depth tested, cast no shadows, and follow their instance's transform.
 * **Relations** — feeds the light buffer that `SwGeometry`'s shaders consume, and the shadow-map descriptor set that its geometry pipeline layouts sample; the sunlight is uploaded per frame via the per-frame buffer.
 
 ### Image-Based Lighting `SwIBL`
@@ -238,9 +239,9 @@ A Vulkan 1.4 renderer written in C++23, targeting GPU-driven rendering with a re
 
 * Mouse picking + ImGuizmo instance manipulation.
 * **`DrawPC` / `ReadbackPC`** — push constants for drawing instance ids and reading back the id under the cursor; **`ReadbackData`** — the cursor coords + read result.
-* **`Resources`** — the id-readback buffer/image and compute pipeline, plus the opaque/transparent and masked id-draw pipelines.
+* **`Resources`** — the id-readback buffer/image and compute pipeline, plus the opaque/transparent, masked, and light-marker id-draw pipelines.
 * **`System`** (`SwSystem::Resizable`) — draws ids on demand, reads back the picked instance, and tracks the selected `SwInstance` and current gizmo operation.
-* **Relations** — reuses the scene draw lists to render instance ids; the selected instance is manipulated via ImGuizmo and written back to its transform.
+* **Relations** — reuses the scene draw lists to render instance ids, plus solid versions of the `SwLighting` light markers so that lights can be selected; the selected instance is manipulated via ImGuizmo and written back to its transform.
 
 ### Post-Process `SwPostProcess`
 
@@ -414,7 +415,7 @@ ClearImages → [IBLSkybox] → CullEarlyReset → CullEarlyTest → CullEarlyCo
 → GeometryEarlyOpaque → CullPrepOcclusion → CullLateReset → CullLateTest
 → CullLateCompact → CullPublishCount → LightingReset → LightingLightsCull
 → LightingLightsFrustum → [LightingShadowsCull → LightingShadowsDraw] → GeometryLateOpaque → GeometryMasked
-→ GeometryTransparent → [PickDraw → PickReadback → PickSelect] → WBOITComposite
+→ GeometryTransparent → LightingLightsDraw → [PickDraw → PickReadback → PickSelect] → WBOITComposite
 → Tonemap → [FXAA] → CopyToSwapchain → Gui
 ```
 

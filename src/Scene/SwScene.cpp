@@ -828,6 +828,7 @@ void SwScene::draw() {
     mRenderGraph.addPass(&mPasses[SwPass::Type::GeometryLateOpaque]);
     mRenderGraph.addPass(&mPasses[SwPass::Type::GeometryMasked]);
     mRenderGraph.addPass(&mPasses[SwPass::Type::GeometryTransparent]);
+    mRenderGraph.addPass(&mPasses[SwPass::Type::LightingLightsDraw]);
     if (mPick.isPicked()) {  // This block always after geometry draws since it uses the same depth image
         mRenderGraph.addPass(&mPasses[SwPass::Type::PickDraw]);
         mRenderGraph.addPass(&mPasses[SwPass::Type::PickReadback]);

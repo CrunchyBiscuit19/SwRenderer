@@ -313,6 +313,29 @@ void SwLighting::System::initializeResources() {
     drawPipelineOptions.mFragmentShader = drawFragmentShader.getHandle();
     mResources.mShadowsDrawMaskedPipelineBundle = SwGraphicsPipelineFactory::createGraphicsPipeline("ShadowsDrawMaskedPipeline", drawPipelineOptions);
 
+    mResources.mLightsDrawPipelineLayout = SwPipelineFactory::createPipelineLayout("LightsDrawPipelineLayout", nullptr, LightsDrawPC::getRange());
+    SwShader lightsDrawVertexShader =
+        SwShaderFactory::createShader("LightsDrawVertexShaderModule", LIGHTS_DRAW_VERTEX_SHADER_PATH, vk::ShaderStageFlagBits::eVertex);
+    SwShader lightsDrawFragmentShader =
+        SwShaderFactory::createShader("LightsDrawFragmentShaderModule", LIGHTS_DRAW_FRAGMENT_SHADER_PATH, vk::ShaderStageFlagBits::eFragment);
+    vk::PipelineColorBlendAttachmentState lightsDrawBlendAttachment{};
+    lightsDrawBlendAttachment.colorWriteMask =
+        vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+    lightsDrawBlendAttachment.blendEnable = VK_FALSE;
+    SwGraphicsPipelineFactory::SwGraphicsPipelineOptions lightsDrawPipelineOptions;
+    lightsDrawPipelineOptions.mVertexShader = lightsDrawVertexShader.getHandle();
+    lightsDrawPipelineOptions.mFragmentShader = lightsDrawFragmentShader.getHandle();
+    lightsDrawPipelineOptions.mLayout = mResources.mLightsDrawPipelineLayout.getHandle();
+    lightsDrawPipelineOptions.mTopology = vk::PrimitiveTopology::eLineList;
+    lightsDrawPipelineOptions.mCullMode = vk::CullModeFlagBits::eNone;
+    lightsDrawPipelineOptions.mColorAttachments =
+        std::vector<std::pair<vk::Format, vk::PipelineColorBlendAttachmentState>>{{SwSwapchain::DRAW_FORMAT, lightsDrawBlendAttachment}};
+    lightsDrawPipelineOptions.mDepthFormat = SwSwapchain::DEPTH_FORMAT;
+    lightsDrawPipelineOptions.mDepthTestEnabled = true;
+    lightsDrawPipelineOptions.mDepthWriteEnabled = false;
+    lightsDrawPipelineOptions.mDepthCompareOp = vk::CompareOp::eGreaterOrEqual;
+    mResources.mLightsDrawPipelineBundle = SwGraphicsPipelineFactory::createGraphicsPipeline("LightsDrawPipeline", lightsDrawPipelineOptions);
+
     reInitializeOnResize();
 }
 
@@ -531,6 +554,23 @@ void SwLighting::System::initializePasses() {
         );
         drawShadowImage(SwLight::Type::Point, mResources.mPointShadowMaps, POINT_VIEW_BASE, NUM_POINT_VIEWS, SHADOWS_CUBEMAP_WIDTH_HEIGHT);
         drawShadowImage(SwLight::Type::Spot, mResources.mSpotShadowMaps, SPOT_VIEW_BASE, NUM_SPOT_VIEWS, SHADOWS_2D_MAP_WIDTH_HEIGHT);
+    });
+
+    // Lights Draw
+    mScene.insertPass(SwPass::Type::LightingLightsDraw, [&](vk::CommandBuffer cmd) {
+        const std::uint32_t numLights = static_cast<std::uint32_t>(mScene.getLightIds().size());
+        if (numLights == 0) return;
+
+        const vk::RenderingAttachmentInfo colorAttachment = SwRenderer::sRendererContext.mSwapchain->getDrawImage().generateRenderingAttachment();
+        const vk::RenderingAttachmentInfo depthAttachment = SwRenderer::sRendererContext.mSwapchain->getDepthImage().generateRenderingAttachment();
+        cmd.beginRendering(SwPass::generateRenderingInfo(SwRenderer::sRendererContext.mSwapchain->getWindowExtent2D(), colorAttachment, depthAttachment));
+
+        SwPass::setViewportScissors(cmd, SwRenderer::sRendererContext.mSwapchain->getWindowExtent3D());
+        cmd.bindPipeline(mResources.mLightsDrawPipelineBundle.getBindPoint(), mResources.mLightsDrawPipelineBundle.getPipelineHandle());
+        cmd.pushConstants<LightsDrawPC>(mResources.mLightsDrawPipelineBundle.getLayoutHandle(), LightsDrawPC::sStages, 0, mResources.mLightsDrawPc);
+        cmd.draw(MARKER_NUM_WIREFRAME_VERTICES, numLights, 0, 0);
+
+        cmd.endRendering();
     });
 }
 
@@ -791,5 +831,24 @@ void SwLighting::System::refreshDataUsage() {
         d.mReadBuffers.emplace_back(&mScene.getInstancesBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getMaterialConstantsBuffer(), SwDependency::BufferDepType::VertexAndFragmentShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getIndexBuffer(), SwDependency::BufferDepType::IndexRead);
+    }
+
+    // Lights Draw
+    {
+        mResources.mLightsDrawPc.mFrameBuffer = SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer();
+        mResources.mLightsDrawPc.mLightsBuffer = mScene.getLightsBuffer();
+        mResources.mLightsDrawPc.mNodeTransformsBuffer = mScene.getNodeTransformsBuffer();
+        mResources.mLightsDrawPc.mInstancesBuffer = mScene.getInstancesBuffer();
+
+        SwDependency& d = mScene.mPasses[SwPass::Type::LightingLightsDraw].getDeps();
+        d.clear();
+        d.mWriteImages.emplace_back(&SwRenderer::sRendererContext.mSwapchain->getDrawImage(), SwDependency::ImageDepType::ColorAttachmentReadWrite);
+        d.mReadImages.emplace_back(&SwRenderer::sRendererContext.mSwapchain->getDepthImage(), SwDependency::ImageDepType::DepthAttachmentReadWrite);
+        d.mReadBuffers.emplace_back(
+            &SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead
+        );
+        d.mReadBuffers.emplace_back(&mScene.getLightsBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
+        d.mReadBuffers.emplace_back(&mScene.getNodeTransformsBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
+        d.mReadBuffers.emplace_back(&mScene.getInstancesBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
     }
 }

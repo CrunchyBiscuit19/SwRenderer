@@ -9,6 +9,7 @@ __exported import Data.SwLight;
 __exported import Data.SwMaterial;
 __exported import Data.SwMesh;
 __exported import Data.SwNode;
+import Data.SwConstants;
 import System.Cull.SwCull;
 import System.BRDF.SwBRDF;
 import System.IBL.SwIBL;
@@ -135,6 +136,18 @@ namespace SwLighting {
         public uint mShadowViewBase;
     };
 
+    public struct LightsDrawPC {
+        public SwFrame::Data* mFrameBuffer;
+        public SwLight::Data* mLightsBuffer;
+        public SwNode::Transform* mNodeTransformsBuffer;
+        public SwInstance::Data* mInstancesBuffer;
+    };
+
+    public struct LightsDrawVSInput {
+        public uint mVertexIndex : SV_VulkanVertexID;
+        public uint mLightIndex : SV_VulkanInstanceID;
+    };
+
     public struct VSInput {
         public uint mVertexIndex : SV_VulkanVertexID;
         public uint mRenderItemIndex : SV_VulkanInstanceID;
@@ -168,6 +181,57 @@ namespace SwLighting {
         const uint3 cluster = uint3(tile, getDepthSlice(ndcZ, planes));
 
         return cluster.x + CLUSTERS_DIMENSIONS.x * cluster.y + (CLUSTERS_DIMENSIONS.x * CLUSTERS_DIMENSIONS.y) * cluster.z;
+    }
+}
+
+// Procedural spheres that mark point and spot lights, drawn with one instance per light.
+namespace SwLighting::Marker {
+    public static const float3 COLOR = float3(0.f, 0.15f, 1.f);
+    static const float RADIUS = 0.1f;
+    // Must match MARKER_NUM_RINGS and MARKER_NUM_SEGMENTS in SwLighting.h.
+    static const uint NUM_RINGS = 6;
+    static const uint NUM_SEGMENTS = 12;
+
+    // Each sphere cell draws its left and top edges as two lines, or its full quad as two triangles.
+    static const uint VERTICES_PER_WIREFRAME_CELL = 4;
+    static const uint VERTICES_PER_SOLID_CELL = 6;
+    static const uint2 WIREFRAME_CELL_CORNERS[VERTICES_PER_WIREFRAME_CELL] = {
+        uint2(0, 0), uint2(1, 0),
+        uint2(0, 0), uint2(0, 1)
+    };
+    static const uint2 SOLID_CELL_CORNERS[VERTICES_PER_SOLID_CELL] = {
+        uint2(0, 0), uint2(1, 0), uint2(1, 1),
+        uint2(0, 0), uint2(1, 1), uint2(0, 1)
+    };
+
+    float4 sphereVertex(SwLighting::LightsDrawPC pc, uint lightIndex, uint cell, uint2 corner) {
+        SwLight::Data light = pc.mLightsBuffer[lightIndex];
+        if (light.mType == SwLight::Type::Directional) {
+            return float4(2.f, 2.f, 2.f, 1.f);  // outside the clip volume, since directional lights have no position
+        }
+
+        uint2 ringSegment = uint2(cell / NUM_SEGMENTS, cell % NUM_SEGMENTS) + corner;
+        float theta = SwConstants::PI * float(ringSegment.x) / float(NUM_RINGS);
+        float phi = 2.f * SwConstants::PI * float(ringSegment.y) / float(NUM_SEGMENTS);
+        float3 offset = RADIUS * float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+
+        // Only the instance transform shapes the sphere, so node scales baked into an asset do not resize it.
+        float4x4 instanceTransform = pc.mInstancesBuffer[light.mInstanceIndex].mTransformMatrix;
+        float4x4 model = mul(instanceTransform, pc.mNodeTransformsBuffer[light.mNodeTransformIndex]);
+        float3 worldPos = mul(model, float4(light.mBasePosition, 1.f)).xyz + mul(instanceTransform, float4(offset, 0.f)).xyz;
+
+        SwCamera::Perspective perspective = pc.mFrameBuffer->mCameraBuffer->mPerspective;
+        return mul(perspective.mProj, mul(perspective.mView, float4(worldPos, 1.f)));
+    }
+
+    public float4 wireframeVertex(SwLighting::LightsDrawPC pc, SwLighting::LightsDrawVSInput in) {
+        uint2 corner = WIREFRAME_CELL_CORNERS[in.mVertexIndex % VERTICES_PER_WIREFRAME_CELL];
+        return sphereVertex(pc, in.mLightIndex, in.mVertexIndex / VERTICES_PER_WIREFRAME_CELL, corner);
+    }
+
+    public float4 solidVertex(SwLighting::LightsDrawPC pc, SwLighting::LightsDrawVSInput in) {
+        uint2 corner = SOLID_CELL_CORNERS[in.mVertexIndex % VERTICES_PER_SOLID_CELL];
+        return sphereVertex(pc, in.mLightIndex, in.mVertexIndex / VERTICES_PER_SOLID_CELL, corner);
     }
 }
 

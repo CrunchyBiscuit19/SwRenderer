@@ -46,6 +46,14 @@ static const std::filesystem::path SHADOWS_CULL_SHADER_PATH{std::filesystem::pat
 static const std::filesystem::path SHADOWS_COMPACT_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "ShadowsCompact.comp.spv"};
 static const std::filesystem::path SHADOWS_DRAW_VERTEX_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "ShadowsDraw.vert.spv"};
 static const std::filesystem::path SHADOWS_DRAW_FRAGMENT_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "ShadowsDraw.frag.spv"};
+static const std::filesystem::path LIGHTS_DRAW_VERTEX_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "LightsDraw.vert.spv"};
+static const std::filesystem::path LIGHTS_DRAW_FRAGMENT_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "LightsDraw.frag.spv"};
+
+// The marker spheres are generated in the vertex shader, so these must match SwLighting::Marker in SwLighting.slang.
+static constexpr std::uint32_t MARKER_NUM_RINGS{6};
+static constexpr std::uint32_t MARKER_NUM_SEGMENTS{12};
+static constexpr std::uint32_t MARKER_NUM_WIREFRAME_VERTICES{MARKER_NUM_RINGS * MARKER_NUM_SEGMENTS * 4};
+static constexpr std::uint32_t MARKER_NUM_SOLID_VERTICES{MARKER_NUM_RINGS * MARKER_NUM_SEGMENTS * 6};
 
 static constexpr std::uint32_t MAX_DIRECTIONAL_SHADOW_MAPS{4};
 static constexpr std::uint32_t MAX_POINT_SHADOW_MAPS{4};
@@ -234,6 +242,15 @@ struct ShadowDrawPC : SwPC<ShadowDrawPC> {
     static constexpr vk::ShaderStageFlags sStages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 };
 
+struct LightsDrawPC : SwPC<LightsDrawPC> {
+    vk::DeviceAddress mFrameBuffer{0};
+    vk::DeviceAddress mLightsBuffer{0};
+    vk::DeviceAddress mNodeTransformsBuffer{0};
+    vk::DeviceAddress mInstancesBuffer{0};
+
+    static constexpr vk::ShaderStageFlags sStages = vk::ShaderStageFlagBits::eVertex;
+};
+
 struct Resources {
     static SwDescriptorLayout sShadowsConsumeDescriptorLayout;
 
@@ -313,6 +330,10 @@ struct Resources {
     SwPipelineLayout mShadowsDrawPipelineLayout;
     SwGraphicsPipelineBundle mShadowsDrawOpaquePipelineBundle;
     SwGraphicsPipelineBundle mShadowsDrawMaskedPipelineBundle;
+
+    LightsDrawPC mLightsDrawPc;
+    SwPipelineLayout mLightsDrawPipelineLayout;
+    SwGraphicsPipelineBundle mLightsDrawPipelineBundle;
 };
 
 class System : public SwSystem, public SwSystem::Resizable {

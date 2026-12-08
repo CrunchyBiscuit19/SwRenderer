@@ -38,6 +38,7 @@ public:
         GeometryLateOpaque,
         GeometryMasked,
         GeometryTransparent,
+        LightingLightsDraw,
         PickDraw,
         PickReadback,
         PickSelect,

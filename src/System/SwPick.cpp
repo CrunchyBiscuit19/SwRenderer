@@ -77,6 +77,18 @@ void SwPick::System::initializeResources() {
     drawPipelineOptions.mDepthWriteEnabled = true;
     drawPipelineOptions.mDepthCompareOp = vk::CompareOp::eGreaterOrEqual;
 
+    // Light markers are drawn solid here so that clicking between the wireframe lines still selects the light.
+    mResources.mLightsDrawPipelineLayout =
+        SwPipelineFactory::createPipelineLayout("PickLightsDrawPipelineLayout", nullptr, SwLighting::LightsDrawPC::getRange());
+    SwShader lightsDrawVertexShader =
+        SwShaderFactory::createShader("PickLightsDrawVertexShaderModule", LIGHTS_DRAW_VERTEX_SHADER_PATH, vk::ShaderStageFlagBits::eVertex);
+    SwGraphicsPipelineFactory::SwGraphicsPipelineOptions lightsDrawPipelineOptions = drawPipelineOptions;
+    lightsDrawPipelineOptions.mVertexShader = lightsDrawVertexShader.getHandle();
+    lightsDrawPipelineOptions.mFragmentEntryPoint = std::string(DRAW_OPAQUE_ENTRY_POINT);
+    lightsDrawPipelineOptions.mLayout = mResources.mLightsDrawPipelineLayout.getHandle();
+    lightsDrawPipelineOptions.mCullMode = vk::CullModeFlagBits::eNone;
+    mResources.mLightsDrawPipelineBundle = SwGraphicsPipelineFactory::createGraphicsPipeline("PickLightsDrawPipeline", lightsDrawPipelineOptions);
+
     drawPipelineOptions.mVertexEntryPoint = std::string(DRAW_OPAQUE_ENTRY_POINT);
     drawPipelineOptions.mFragmentEntryPoint = std::string(DRAW_OPAQUE_ENTRY_POINT);
     mResources.mDrawOpaqueTransparentPipelineBundle =
@@ -120,6 +132,15 @@ void SwPick::System::initializePasses() {
         drawBatches(cmd, {SwMaterial::Type::Opaque}, mResources.mDrawOpaqueTransparentPipelineBundle, true);
         drawBatches(cmd, {SwMaterial::Type::Opaque, SwMaterial::Type::Transparent}, mResources.mDrawOpaqueTransparentPipelineBundle, false);
         drawBatches(cmd, {SwMaterial::Type::Mask}, mResources.mDrawMaskedPipelineBundle, false);
+
+        const std::uint32_t numLights = static_cast<std::uint32_t>(mScene.getLightIds().size());
+        if (numLights > 0) {
+            cmd.bindPipeline(mResources.mLightsDrawPipelineBundle.getBindPoint(), mResources.mLightsDrawPipelineBundle.getPipelineHandle());
+            cmd.pushConstants<SwLighting::LightsDrawPC>(
+                mResources.mLightsDrawPipelineBundle.getLayoutHandle(), SwLighting::LightsDrawPC::sStages, 0, mResources.mLightsDrawPushConstants
+            );
+            cmd.draw(SwLighting::MARKER_NUM_SOLID_VERTICES, numLights, 0, 0);
+        }
 
         cmd.endRendering();
     });
@@ -205,6 +226,11 @@ void SwPick::System::refreshDataUsage() {
         mResources.mDrawPushConstants.mRisIndicesBuffer = mScene.getRisIndicesBuffer();
         mResources.mDrawPushConstants.mFrameBuffer = SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer();
 
+        mResources.mLightsDrawPushConstants.mFrameBuffer = SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer();
+        mResources.mLightsDrawPushConstants.mLightsBuffer = mScene.getLightsBuffer();
+        mResources.mLightsDrawPushConstants.mNodeTransformsBuffer = mScene.getNodeTransformsBuffer();
+        mResources.mLightsDrawPushConstants.mInstancesBuffer = mScene.getInstancesBuffer();
+
         SwDependency& d = mScene.mPasses[SwPass::Type::PickDraw].getDeps();
         d.clear();
         d.mWriteImages.emplace_back(&mResources.mReadbackImage, SwDependency::ImageDepType::ColorAttachmentReadWrite);
@@ -215,6 +241,7 @@ void SwPick::System::refreshDataUsage() {
         d.mReadBuffers.emplace_back(&mScene.getNodeTransformsBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getInstancesBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getRisIndicesBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
+        d.mReadBuffers.emplace_back(&mScene.getLightsBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(
             &SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead
         );

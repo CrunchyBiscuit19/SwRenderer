@@ -26,6 +26,7 @@ SwLight::Data SwLight::toData() const {
     d.mInstanceIndex = mInstanceIndex;
     d.mBasePosition = mBasePosition;
     d.mBaseDirection = mBaseDirection;
+    d.mAssetId = mAssetId;
     return d;
 }
 
