@@ -37,6 +37,7 @@ constexpr vk::Extent3D BRDF_LUT_EXTENT{512, 512, 1};
 constexpr std::uint32_t MAX_PREFILTER_MIP_LEVELS{1 << 4};
 
 enum class Component : std::uint32_t {
+    None = 0,
     Diffuse = 1u << 0,
     Specular = 1u << 1,
 };

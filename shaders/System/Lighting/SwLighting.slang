@@ -313,7 +313,7 @@ namespace SwLighting::Calculation {
 }
 
 namespace SwLighting::Shadow {
-    public static const uint SHADOWS_MAP_SIZE = 1024;
+    public static const uint SHADOWS_MAP_SIZE = 2048;  // must match SHADOWS_2D_MAP_WIDTH_HEIGHT
     public static const uint MAX_DIRECTIONAL_SHADOW_MAPS = 4;
     public static const uint MAX_POINT_SHADOW_MAPS = 4;
     public static const uint MAX_SPOT_SHADOW_MAPS = 16;
@@ -339,8 +339,11 @@ namespace SwLighting::Shadow {
 
     public static const float SHADOWS_NEAR = 0.001f;
     public static const float SHADOWS_SPOT_DEFAULT_RANGE = 60.f;
-    // Directional shadows stop at this view distance because the camera far plane is far too large to split into cascades.
-    public static const float SHADOWS_DIRECTIONAL_DISTANCE = 150.f;
+    public static const float SHADOWS_DIRECTIONAL_DISTANCE = 150.f; // camera far plane is far too large to split into cascades
+    public static const float SHADOWS_DIRECTIONAL_SPLIT_NEAR = 1.f;
+    public static const float SHADOWS_DIRECTIONAL_SPLIT_LOG_WEIGHT = 0.5f;
+    public static const float SHADOWS_DIRECTIONAL_CASTER_DISTANCE = 100.f; // extends each cascade toward the light to catch casters outside the slice
+
 
     public struct View {
         public uint mLightIndex;
@@ -383,38 +386,77 @@ namespace SwLighting::Shadow {
         );
     }
 
-    // Cascade i covers view depths from the far split of cascade i - 1 (or the camera near plane) to its own far split.
     public void getCascadeRange(uint cascade, float cameraNear, out float near, out float far) {
         near = (cascade == 0) ? cameraNear : getCascadeSplit(cascade - 1);
         far = getCascadeSplit(cascade);
     }
 
-    // The four functions below are the cascaded shadow maps assignment and their stubs disable directional shadows.
-
-    // TODO: Return the far view distance of the given cascade, with the last cascade ending at SHADOWS_DIRECTIONAL_DISTANCE.
+    // Returns far planes of the cascade splits
     public float getCascadeSplit(uint cascade) {
-        return 0.f;
+        if (cascade >= NUM_DIRECTIONAL_CASCADES) return SHADOWS_DIRECTIONAL_DISTANCE;
+
+        float i = cascade + 1;
+        float N = NUM_DIRECTIONAL_CASCADES;
+        float f = SHADOWS_DIRECTIONAL_DISTANCE;
+        float n = SHADOWS_DIRECTIONAL_SPLIT_NEAR;
+
+        float linearTerm = n + (f - n) * (i / N);
+        float logTerm = n * pow((f / n), (i / N));
+
+        return SHADOWS_DIRECTIONAL_SPLIT_LOG_WEIGHT * logTerm + (1 - SHADOWS_DIRECTIONAL_SPLIT_LOG_WEIGHT) * linearTerm;
     }
 
-    // TODO: Write the 8 world-space corners of the camera sub-frustum that spans view depths near to far.
     public void getFrustumCornersWorldSpace(SwCamera::Data camera, float near, float far, out float4 corners[SwFrustum::NUM_FRUSTUM_CORNERS]) {
-        for (uint i = 0; i < SwFrustum::NUM_FRUSTUM_CORNERS; i++) {
-            corners[i] = float4(0.f, 0.f, 0.f, 1.f);
-        }
+        float xn = near * camera.mTanHalfFov.x;
+        float xf = far * camera.mTanHalfFov.x;
+        float yn = near * camera.mTanHalfFov.y;
+        float yf = far * camera.mTanHalfFov.y;
+
+        float3 nearCenter = camera.mWorldPos + camera.mForward * near;
+        float3 farCenter = camera.mWorldPos + camera.mForward * far;
+        
+        corners[0] = float4(nearCenter + camera.mRight * xn + camera.mUp * yn, 1.f);
+        corners[1] = float4(nearCenter - camera.mRight * xn + camera.mUp * yn, 1.f);
+        corners[2] = float4(nearCenter + camera.mRight * xn - camera.mUp * yn, 1.f);
+        corners[3] = float4(nearCenter - camera.mRight * xn - camera.mUp * yn, 1.f);
+        
+        corners[4] = float4(farCenter + camera.mRight * xf + camera.mUp * yf, 1.f);
+        corners[5] = float4(farCenter - camera.mRight * xf + camera.mUp * yf, 1.f);
+        corners[6] = float4(farCenter + camera.mRight * xf - camera.mUp * yf, 1.f);
+        corners[7] = float4(farCenter - camera.mRight * xf - camera.mUp * yf, 1.f);   
     }
 
-    // TODO: Fit an orthographic light view-projection around the corners, where lightDir is the direction the light travels.
+    // Fits an orthographic light view-projection around the world-space corners (light's view space).
     public float4x4 getLightSpaceMatrix(float4 corners[SwFrustum::NUM_FRUSTUM_CORNERS], float3 lightDir) {
-        return float4x4(
-            1.f, 0.f, 0.f, 0.f,
-            0.f, 1.f, 0.f, 0.f,
-            0.f, 0.f, 1.f, 0.f,
-            0.f, 0.f, 0.f, 1.f
-        );
+        float3 center = float3(0.f);
+        for (uint i = 0; i < SwFrustum::NUM_FRUSTUM_CORNERS; i++) {
+            center += corners[i].xyz;
+        }
+        center /= float(SwFrustum::NUM_FRUSTUM_CORNERS);
+
+        float3 right;
+        float3 up;
+        SwFrustum::basisFromForward(lightDir, right, up);
+        float4x4 view = makeLookView(center, lightDir, up);
+
+        float3 minBounds = mul(view, corners[0]).xyz;
+        float3 maxBounds = minBounds;
+        for (uint i = 1; i < SwFrustum::NUM_FRUSTUM_CORNERS; i++) {
+            float3 corner = mul(view, corners[i]).xyz;
+            minBounds = min(minBounds, corner);
+            maxBounds = max(maxBounds, corner);
+        }
+        maxBounds.z += SHADOWS_DIRECTIONAL_CASTER_DISTANCE;
+
+        // The light looks down -Z, so the largest Z is the nearest point.
+        float4x4 proj = makeOrthoReverseZ(minBounds.x, maxBounds.x, minBounds.y, maxBounds.y, -maxBounds.z, -minBounds.z);
+        return mul(proj, view);
     }
 
-    // TODO: Return the first cascade whose far split lies beyond viewDepth, or NUM_DIRECTIONAL_CASCADES when it lies beyond all of them.
     public uint selectCascade(float viewDepth) {
+        for (uint i = 0; i < NUM_DIRECTIONAL_CASCADES; i++) {
+            if (viewDepth < getCascadeSplit(i)) return i;
+        }
         return NUM_DIRECTIONAL_CASCADES;
     }
 
@@ -431,7 +473,7 @@ namespace SwLighting::Shadow {
     public static const int BLUR_RANGE = 1;
     public static const int SAMPLES_COUNT = (BLUR_RANGE * 2 + 1) * (BLUR_RANGE * 2 + 1);
     public static const float PCF_SCALE = 0.5;
-    public static const float SHADOWS_AMBIENT = 0.15;
+    public static const float SHADOWS_AMBIENT = 0.0;
     public static const float POISSON_RADIUS = 5000.0;  // Smaller means blurrier
     public static const float2 POISSON_DISK[POISSON_COUNT] = float2[](
         float2(-0.94201624, -0.39906216), float2(0.94558609, -0.76890725), float2(-0.094184101, -0.92938870), float2(0.34495938, 0.29387760),

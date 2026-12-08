@@ -171,6 +171,9 @@ void SwLighting::System::initializeResources() {
         NUM_SPOT_VIEWS
     );
 
+    mResources.mDirectionalShadowMaps.addImageView(
+        "DirectionalShadowMapsArray", SHADOWS_MAP_FORMAT, vk::ImageAspectFlagBits::eDepth, vk::ImageViewType::e2DArray, 0, 1, 0, NUM_DIRECTIONAL_VIEWS
+    );
     mResources.mPointShadowMaps.addImageView(
         "PointShadowMapsArray", SHADOWS_MAP_FORMAT, vk::ImageAspectFlagBits::eDepth, vk::ImageViewType::e2DArray, 0, 1, 0, NUM_POINT_VIEWS
     );
@@ -467,7 +470,9 @@ void SwLighting::System::initializePasses() {
             float depthBiasConstantFactor = mShadowsSpotDepthBiasConstantFactor;
             if (lightType == SwLight::Type::Directional) depthBiasConstantFactor = mShadowsDirectionalDepthBiasConstantFactor;
             if (lightType == SwLight::Type::Point) depthBiasConstantFactor = mShadowsPointDepthBiasConstantFactor;
-            cmd.setDepthBias(depthBiasConstantFactor, mShadowsDepthBiasClamp, mShadowsDepthBiasSlopeFactor);
+            const float depthBiasSlopeFactor =
+                (lightType == SwLight::Type::Directional) ? mShadowsDirectionalDepthBiasSlopeFactor : mShadowsDepthBiasSlopeFactor;
+            cmd.setDepthBias(depthBiasConstantFactor, mShadowsDepthBiasClamp, depthBiasSlopeFactor);
 
             cmd.bindDescriptorSets(
                 vk::PipelineBindPoint::eGraphics,

@@ -148,6 +148,10 @@ void SwGui::System::initializeResources() {
             if (ImGui::RadioButton("Both", *iblComponents == (SwIBL::Component::Diffuse | SwIBL::Component::Specular))) {
                 *iblComponents = SwIBL::Component::Diffuse | SwIBL::Component::Specular;
             }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("None", *iblComponents == SwIBL::Component::None)) {
+                *iblComponents = SwIBL::Component::None;
+            }
         }
 
         mResources.mSelectSkyboxFileBrowser.Display();
@@ -205,9 +209,30 @@ void SwGui::System::initializeResources() {
 
                         bool transformEdited = false;
                         switch (params.mType) {
-                            case SwLight::Type::Directional:
-                                transformEdited |= ImGui::DragFloat3("Rotation", glm::value_ptr(rotation), 1.f);
+                            case SwLight::Type::Directional: {
+                                const glm::mat4& nodeTransform = owningAsset.getNodes()[light.getRelativeNodeIndex()]->getWorldTransform();
+                                const glm::vec3 toLight = -light.worldDirection(transform, nodeTransform);
+                                float azimuth = glm::degrees(std::atan2(toLight.z, toLight.x));
+                                float elevation = glm::degrees(std::atan2(toLight.y, glm::length(glm::vec2(toLight.x, toLight.z))));
+
+                                // Azimuth is read back from the direction, so elevation stops just short of vertical where azimuth would be lost.
+                                constexpr float maxElevation = 89.9f;
+                                transformEdited |= ImGui::SliderFloat("Azimuth", &azimuth, -180.f, 180.f, "%.1f deg");
+                                transformEdited |=
+                                    ImGui::SliderFloat("Elevation", &elevation, -maxElevation, maxElevation, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
+
+                                if (transformEdited) {
+                                    const float azimuthRad = glm::radians(azimuth);
+                                    const float elevationRad = glm::radians(glm::clamp(elevation, -maxElevation, maxElevation));
+                                    const glm::vec3 newToLight{
+                                        std::cos(azimuthRad) * std::cos(elevationRad), std::sin(elevationRad), std::sin(azimuthRad) * std::cos(elevationRad)
+                                    };
+                                    const glm::vec3 unrotatedDirection = light.worldDirection(glm::mat4(1.f), nodeTransform);
+                                    transform = glm::translate(glm::mat4(1.f), translation) * glm::toMat4(glm::rotation(unrotatedDirection, -newToLight)) *
+                                                glm::scale(glm::mat4(1.f), scale);
+                                }
                                 break;
+                            }
                             case SwLight::Type::Point:
                                 transformEdited |= ImGui::DragFloat3("Position", glm::value_ptr(translation), 0.1f);
                                 break;
@@ -218,9 +243,11 @@ void SwGui::System::initializeResources() {
                         }
 
                         if (transformEdited) {
-                            ImGuizmo::RecomposeMatrixFromComponents(
-                                glm::value_ptr(translation), glm::value_ptr(rotation), glm::value_ptr(scale), glm::value_ptr(transform)
-                            );
+                            if (params.mType != SwLight::Type::Directional) {
+                                ImGuizmo::RecomposeMatrixFromComponents(
+                                    glm::value_ptr(translation), glm::value_ptr(rotation), glm::value_ptr(scale), glm::value_ptr(transform)
+                                );
+                            }
                             owningAsset.setReloadInstancesFlag(true);
                             edited = true;
                         }
@@ -245,7 +272,8 @@ void SwGui::System::initializeResources() {
             ImGui::DragFloat("Directional Constant Factor", &mScene.getLightingSystem().getShadowsDirectionalDepthBiasConstantFactor(), 64.f);
             ImGui::DragFloat("Point Constant Factor", &mScene.getLightingSystem().getShadowsPointDepthBiasConstantFactor(), 64.f);
             ImGui::DragFloat("Spot Constant Factor", &mScene.getLightingSystem().getShadowsSpotDepthBiasConstantFactor(), 64.f);
-            ImGui::DragFloat("Slope Factor", &mScene.getLightingSystem().getShadowsDepthBiasSlopeFactor(), 0.05f);
+            ImGui::DragFloat("Directional Slope Factor", &mScene.getLightingSystem().getShadowsDirectionalDepthBiasSlopeFactor(), 0.05f);
+            ImGui::DragFloat("Point and Spot Slope Factor", &mScene.getLightingSystem().getShadowsDepthBiasSlopeFactor(), 0.05f);
             ImGui::DragFloat("Clamp", &mScene.getLightingSystem().getShadowsDepthBiasClamp(), 0.0001f, 0.f, 0.f, "%.5f");
         }
 

@@ -93,6 +93,7 @@ static constexpr vk::DeviceSize CLUSTERS_LIGHT_WRITE_CURSORS_SIZE{NUM_CLUSTERS *
 static constexpr float SHADOWS_DIRECTIONAL_DEPTH_BIAS_CONSTANT_FACTOR{-128.f};
 static constexpr float SHADOWS_POINT_DEPTH_BIAS_CONSTANT_FACTOR{-128.f};
 static constexpr float SHADOWS_SPOT_DEPTH_BIAS_CONSTANT_FACTOR{-128.f};
+static constexpr float SHADOWS_DIRECTIONAL_DEPTH_BIAS_SLOPE_FACTOR{-3.f};  // covers the reach of the PCF kernel in texels
 static constexpr float SHADOWS_DEPTH_BIAS_SLOPE_FACTOR{-1.5f};
 static constexpr float SHADOWS_DEPTH_BIAS_CLAMP{0.f};
 
@@ -325,6 +326,7 @@ private:
     float mShadowsDirectionalDepthBiasConstantFactor{SHADOWS_DIRECTIONAL_DEPTH_BIAS_CONSTANT_FACTOR};
     float mShadowsPointDepthBiasConstantFactor{SHADOWS_POINT_DEPTH_BIAS_CONSTANT_FACTOR};
     float mShadowsSpotDepthBiasConstantFactor{SHADOWS_SPOT_DEPTH_BIAS_CONSTANT_FACTOR};
+    float mShadowsDirectionalDepthBiasSlopeFactor{SHADOWS_DIRECTIONAL_DEPTH_BIAS_SLOPE_FACTOR};
     float mShadowsDepthBiasSlopeFactor{SHADOWS_DEPTH_BIAS_SLOPE_FACTOR};
     float mShadowsDepthBiasClamp{SHADOWS_DEPTH_BIAS_CLAMP};
 
@@ -347,6 +349,7 @@ public:
     inline float& getShadowsDirectionalDepthBiasConstantFactor() { return mShadowsDirectionalDepthBiasConstantFactor; }
     inline float& getShadowsPointDepthBiasConstantFactor() { return mShadowsPointDepthBiasConstantFactor; }
     inline float& getShadowsSpotDepthBiasConstantFactor() { return mShadowsSpotDepthBiasConstantFactor; }
+    inline float& getShadowsDirectionalDepthBiasSlopeFactor() { return mShadowsDirectionalDepthBiasSlopeFactor; }
     inline float& getShadowsDepthBiasSlopeFactor() { return mShadowsDepthBiasSlopeFactor; }
     inline float& getShadowsDepthBiasClamp() { return mShadowsDepthBiasClamp; }
 };
