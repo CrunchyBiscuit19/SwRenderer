@@ -77,7 +77,7 @@ void SwPick::System::initializeResources() {
     drawPipelineOptions.mDepthWriteEnabled = true;
     drawPipelineOptions.mDepthCompareOp = vk::CompareOp::eGreaterOrEqual;
 
-    // Light markers are drawn solid here so that clicking between the wireframe lines still selects the light.
+    // Light spheres drawn solid here so that clicking between the wireframe lines still selects the light.
     mResources.mLightsDrawPipelineLayout =
         SwPipelineFactory::createPipelineLayout("PickLightsDrawPipelineLayout", nullptr, SwLighting::LightsDrawPC::getRange());
     SwShader lightsDrawVertexShader =
@@ -135,11 +135,13 @@ void SwPick::System::initializePasses() {
 
         const std::uint32_t numLights = static_cast<std::uint32_t>(mScene.getLightIds().size());
         if (numLights > 0) {
+            SwLighting::Resources& lightingResources = mScene.getLightingSystem().getResources();
             cmd.bindPipeline(mResources.mLightsDrawPipelineBundle.getBindPoint(), mResources.mLightsDrawPipelineBundle.getPipelineHandle());
             cmd.pushConstants<SwLighting::LightsDrawPC>(
-                mResources.mLightsDrawPipelineBundle.getLayoutHandle(), SwLighting::LightsDrawPC::sStages, 0, mResources.mLightsDrawPushConstants
+                mResources.mLightsDrawPipelineBundle.getLayoutHandle(), SwLighting::LightsDrawPC::sStages, 0, lightingResources.mLightsDrawPc
             );
-            cmd.draw(SwLighting::MARKER_NUM_SOLID_VERTICES, numLights, 0, 0);
+            cmd.bindIndexBuffer(lightingResources.mMarkerIndexBuffer.getHandle(), 0, vk::IndexType::eUint32);
+            cmd.drawIndexed(SwLighting::MARKER_NUM_SOLID_INDICES, numLights, SwLighting::MARKER_NUM_WIREFRAME_INDICES, 0, 0);
         }
 
         cmd.endRendering();
@@ -185,6 +187,15 @@ void SwPick::System::initializePasses() {
                 return;
             }
             std::uint32_t assetId = read.x - 1;
+            if (assetId == LIGHT_ASSET_INDEX) {
+                const std::uint32_t lightIndex = read.y - 1;
+                if (lightIndex < mScene.getLightIds().size()) {
+                    mSelectedInstanceId = mScene.getLight(mScene.getLightIds()[lightIndex]).getInstanceId();
+                } else {
+                    mSelectedInstanceId.reset();
+                }
+                return;
+            }
             if (!mScene.getAssets().contains(assetId)) {
                 mSelectedInstanceId.reset();
                 return;
@@ -192,6 +203,10 @@ void SwPick::System::initializePasses() {
             SwAsset& selectedAsset = mScene.getAssets()[assetId];
 
             std::uint32_t localInstanceIndex = (read.y - 1) - selectedAsset.mFirstInstanceInScene;
+            if (localInstanceIndex >= selectedAsset.getInstanceIds().size()) {
+                mSelectedInstanceId.reset();
+                return;
+            }
             mSelectedInstanceId = selectedAsset.getInstanceIds()[localInstanceIndex];
         },
         true
@@ -226,11 +241,6 @@ void SwPick::System::refreshDataUsage() {
         mResources.mDrawPushConstants.mRisIndicesBuffer = mScene.getRisIndicesBuffer();
         mResources.mDrawPushConstants.mFrameBuffer = SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer();
 
-        mResources.mLightsDrawPushConstants.mFrameBuffer = SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer();
-        mResources.mLightsDrawPushConstants.mLightsBuffer = mScene.getLightsBuffer();
-        mResources.mLightsDrawPushConstants.mNodeTransformsBuffer = mScene.getNodeTransformsBuffer();
-        mResources.mLightsDrawPushConstants.mInstancesBuffer = mScene.getInstancesBuffer();
-
         SwDependency& d = mScene.mPasses[SwPass::Type::PickDraw].getDeps();
         d.clear();
         d.mWriteImages.emplace_back(&mResources.mReadbackImage, SwDependency::ImageDepType::ColorAttachmentReadWrite);
@@ -242,6 +252,10 @@ void SwPick::System::refreshDataUsage() {
         d.mReadBuffers.emplace_back(&mScene.getInstancesBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getRisIndicesBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getLightsBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
+        d.mReadBuffers.emplace_back(
+            &mScene.getLightingSystem().getResources().mMarkerVertexBuffer, SwDependency::BufferDepType::VertexShaderStorageRead
+        );
+        d.mReadBuffers.emplace_back(&mScene.getLightingSystem().getResources().mMarkerIndexBuffer, SwDependency::BufferDepType::IndexRead);
         d.mReadBuffers.emplace_back(
             &SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead
         );

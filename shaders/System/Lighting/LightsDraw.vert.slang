@@ -4,5 +4,5 @@ import System.Lighting.SwLighting;
 SwLighting::LightsDrawPC lightsDrawPc;
 
 float4 main(SwLighting::LightsDrawVSInput in) : SV_Position {
-    return SwLighting::Marker::wireframeVertex(lightsDrawPc, in);
+    return SwLighting::Marker::transformVertex(lightsDrawPc, in);
 }

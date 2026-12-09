@@ -42,8 +42,7 @@ void SwLighting::System::regenerateShadowsRcs(
 
     const std::uint64_t shadowRisIndicesBytes = mScene.getRis().size() * sizeof(std::uint32_t) * MAX_NUM_SHADOW_VIEWS;
 
-    // The shadows RC buffer is grouped by light type. Each type owns a contiguous segment holding its opaque RCs replicated by its view count followed by its
-    // mask RCs replicated by its view count.
+    // The shadows RC buffer is grouped by light type. Each type owns a contiguous segment holding its opaque RCs then masked RCs replicated by view count
     SwRenderer::sRendererContext.mImmSubmit->addCallback(
         SwQueueType::Graphics, [this, shadowRisIndicesBytes, opaqueRcsOffset, opaqueRcsBytes, maskRcsOffset, maskRcsBytes](vk::CommandBuffer cmd) {
             const vk::DeviceSize perViewBytes = opaqueRcsBytes + maskRcsBytes;
@@ -313,6 +312,43 @@ void SwLighting::System::initializeResources() {
     drawPipelineOptions.mFragmentShader = drawFragmentShader.getHandle();
     mResources.mShadowsDrawMaskedPipelineBundle = SwGraphicsPipelineFactory::createGraphicsPipeline("ShadowsDrawMaskedPipeline", drawPipelineOptions);
 
+    std::vector<glm::vec3> markerVertices;
+    markerVertices.reserve(MARKER_NUM_VERTICES);
+    for (std::uint32_t ring = 0; ring <= MARKER_NUM_RINGS; ring++) {
+        const float theta = glm::pi<float>() * static_cast<float>(ring) / static_cast<float>(MARKER_NUM_RINGS);
+        for (std::uint32_t segment = 0; segment < MARKER_NUM_SEGMENTS; segment++) {
+            const float phi = glm::two_pi<float>() * static_cast<float>(segment) / static_cast<float>(MARKER_NUM_SEGMENTS);
+            markerVertices.emplace_back(MARKER_RADIUS * glm::vec3(std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi)));
+        }
+    }
+    std::vector<std::uint32_t> markerIndices;
+    std::vector<std::uint32_t> markerSolidIndices;
+    markerIndices.reserve(MARKER_NUM_WIREFRAME_INDICES + MARKER_NUM_SOLID_INDICES);
+    markerSolidIndices.reserve(MARKER_NUM_SOLID_INDICES);
+    for (std::uint32_t ring = 0; ring < MARKER_NUM_RINGS; ring++) {
+        for (std::uint32_t segment = 0; segment < MARKER_NUM_SEGMENTS; segment++) {
+            const std::uint32_t nextSegment = (segment + 1) % MARKER_NUM_SEGMENTS;
+            const std::uint32_t topLeft = ring * MARKER_NUM_SEGMENTS + segment;
+            const std::uint32_t topRight = ring * MARKER_NUM_SEGMENTS + nextSegment;
+            const std::uint32_t bottomLeft = topLeft + MARKER_NUM_SEGMENTS;
+            const std::uint32_t bottomRight = topRight + MARKER_NUM_SEGMENTS;
+            markerIndices.insert(markerIndices.end(), {topLeft, bottomLeft, topLeft, topRight});
+            markerSolidIndices.insert(markerSolidIndices.end(), {topLeft, bottomLeft, bottomRight, topLeft, bottomRight, topRight});
+        }
+    }
+    markerIndices.insert(markerIndices.end(), markerSolidIndices.begin(), markerSolidIndices.end());
+
+    mResources.mMarkerVertexBuffer =
+        SwBufferFactory::createAllocatedBuffer("MarkerVertexBuffer", vk::BufferUsageFlagBits::eStorageBuffer, 0, MARKER_VERTEX_BUFFER_SIZE, true);
+    mResources.mMarkerIndexBuffer =
+        SwBufferFactory::createAllocatedBuffer("MarkerIndexBuffer", vk::BufferUsageFlagBits::eIndexBuffer, 0, MARKER_INDEX_BUFFER_SIZE);
+    SwRenderer::sRendererContext.mImmSubmit->addCallback(
+        SwQueueType::Graphics, [this, markerVertices = std::move(markerVertices), markerIndices = std::move(markerIndices)](vk::CommandBuffer cmd) {
+            SwRenderer::sRendererContext.mStagingRing->upload(cmd, mResources.mMarkerVertexBuffer, markerVertices.data(), MARKER_VERTEX_BUFFER_SIZE);
+            SwRenderer::sRendererContext.mStagingRing->upload(cmd, mResources.mMarkerIndexBuffer, markerIndices.data(), MARKER_INDEX_BUFFER_SIZE);
+        }
+    );
+
     mResources.mLightsDrawPipelineLayout = SwPipelineFactory::createPipelineLayout("LightsDrawPipelineLayout", nullptr, LightsDrawPC::getRange());
     SwShader lightsDrawVertexShader =
         SwShaderFactory::createShader("LightsDrawVertexShaderModule", LIGHTS_DRAW_VERTEX_SHADER_PATH, vk::ShaderStageFlagBits::eVertex);
@@ -568,7 +604,8 @@ void SwLighting::System::initializePasses() {
         SwPass::setViewportScissors(cmd, SwRenderer::sRendererContext.mSwapchain->getWindowExtent3D());
         cmd.bindPipeline(mResources.mLightsDrawPipelineBundle.getBindPoint(), mResources.mLightsDrawPipelineBundle.getPipelineHandle());
         cmd.pushConstants<LightsDrawPC>(mResources.mLightsDrawPipelineBundle.getLayoutHandle(), LightsDrawPC::sStages, 0, mResources.mLightsDrawPc);
-        cmd.draw(MARKER_NUM_WIREFRAME_VERTICES, numLights, 0, 0);
+        cmd.bindIndexBuffer(mResources.mMarkerIndexBuffer.getHandle(), 0, vk::IndexType::eUint32);
+        cmd.drawIndexed(MARKER_NUM_WIREFRAME_INDICES, numLights, 0, 0, 0);
 
         cmd.endRendering();
     });
@@ -836,6 +873,7 @@ void SwLighting::System::refreshDataUsage() {
     // Lights Draw
     {
         mResources.mLightsDrawPc.mFrameBuffer = SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer();
+        mResources.mLightsDrawPc.mMarkerVertexBuffer = mResources.mMarkerVertexBuffer;
         mResources.mLightsDrawPc.mLightsBuffer = mScene.getLightsBuffer();
         mResources.mLightsDrawPc.mNodeTransformsBuffer = mScene.getNodeTransformsBuffer();
         mResources.mLightsDrawPc.mInstancesBuffer = mScene.getInstancesBuffer();
@@ -847,6 +885,8 @@ void SwLighting::System::refreshDataUsage() {
         d.mReadBuffers.emplace_back(
             &SwRenderer::sRendererContext.mSwapchain->getCurrentFrame().getDataBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead
         );
+        d.mReadBuffers.emplace_back(&mResources.mMarkerVertexBuffer, SwDependency::BufferDepType::VertexShaderStorageRead);
+        d.mReadBuffers.emplace_back(&mResources.mMarkerIndexBuffer, SwDependency::BufferDepType::IndexRead);
         d.mReadBuffers.emplace_back(&mScene.getLightsBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getNodeTransformsBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);
         d.mReadBuffers.emplace_back(&mScene.getInstancesBuffer(), SwDependency::BufferDepType::VertexShaderStorageRead);

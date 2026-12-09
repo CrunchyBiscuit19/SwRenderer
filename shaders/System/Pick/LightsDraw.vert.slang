@@ -5,11 +5,9 @@ import System.Pick.SwPick;
 SwLighting::LightsDrawPC lightsDrawPc;
 
 SwPick::VSOutputOpaque main(SwLighting::LightsDrawVSInput in) {
-    SwLight::Data light = lightsDrawPc.mLightsBuffer[in.mLightIndex];
-
     SwPick::VSOutputOpaque out;
-    out.mPosition = SwLighting::Marker::solidVertex(lightsDrawPc, in);
-    out.mAssetIndex = light.mAssetId;
-    out.mInstanceIndex = light.mInstanceIndex;
+    out.mPosition = SwLighting::Marker::transformVertex(lightsDrawPc, in);
+    out.mAssetIndex = SwPick::LIGHT_ASSET_INDEX;
+    out.mInstanceIndex = in.mLightIndex;
     return out;
 }

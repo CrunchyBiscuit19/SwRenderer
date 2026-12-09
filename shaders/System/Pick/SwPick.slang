@@ -9,6 +9,8 @@ __exported import Data.SwMesh;
 __exported import Data.SwNode;
 
 namespace SwPick {
+    public static const uint LIGHT_ASSET_INDEX = 0xFFFFFFFE;
+
     public struct DrawPC {
         public SwVertex* mVertexBuffer;
         public SwMaterial::Constant* mMaterialConstantsBuffer;

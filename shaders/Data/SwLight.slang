@@ -19,6 +19,5 @@ namespace SwLight {
         public float3 mBasePosition;       // light position in node-local space
         public float3 mBaseDirection;      // light forward in node-local space (glTF local -Z)
         public uint2 mShadowMapSlot;
-        public uint mAssetId;              // owning asset, used to pick the light marker
     };
 }

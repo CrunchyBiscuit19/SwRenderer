@@ -26,6 +26,7 @@ static const std::filesystem::path READBACK_COMPUTE_SHADER_PATH{std::filesystem:
 static const std::filesystem::path LIGHTS_DRAW_VERTEX_SHADER_PATH{std::filesystem::path(SHADERS_PATH) / "LightsDraw.vert.spv"};
 constexpr std::string_view DRAW_OPAQUE_ENTRY_POINT{"mainOpaque"};
 constexpr std::string_view DRAW_MASKED_ENTRY_POINT{"mainMasked"};
+static constexpr std::uint32_t LIGHT_ASSET_INDEX{0xFFFFFFFE};
 
 struct DrawPC : SwPC<DrawPC> {
     vk::DeviceAddress mVertexBuffer{0};
@@ -64,7 +65,6 @@ struct Resources {
     SwGraphicsPipelineBundle mDrawMaskedPipelineBundle;
     SwPipelineLayout mDrawPipelineLayout;
 
-    SwLighting::LightsDrawPC mLightsDrawPushConstants;
     SwGraphicsPipelineBundle mLightsDrawPipelineBundle;
     SwPipelineLayout mLightsDrawPipelineLayout;
 };
